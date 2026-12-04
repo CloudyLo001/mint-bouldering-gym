@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bouldering Gym 3D</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: rgba(18, 22, 28, 0.82); --line: rgba(255, 255, 255, 0.12);
+    --text: #eef1f4; --muted: #9aa4ae; --accent: #ffb547;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  .ui { position: fixed; z-index: 2; }
+  #title { top: 16px; left: 16px; }
+  #title h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: 0.01em; }
+  #title p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  #views { left: 16px; right: 16px; bottom: 16px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  #views button { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 999px; padding: 7px 13px; font: inherit; font-size: 13px; cursor: pointer;
+    backdrop-filter: blur(8px); }
+  #views button:hover { border-color: rgba(255, 255, 255, 0.35); }
+  #views button.on { background: var(--accent); color: #1a1205; border-color: var(--accent); }
+  #info { top: 60px; right: 16px; max-width: 260px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(8px); display: none; }
+  #info .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+  #info .v { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  #info .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px;
+    vertical-align: 0; border: 1px solid rgba(255, 255, 255, 0.4); }
+  #help { top: 58px; left: 16px; color: var(--muted); font-size: 12px; }
+  #loading { inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 5; }
+  #loading .box { width: min(320px, 80vw); text-align: center; }
+  #loading .bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 10px; }
+  #loading .fill { height: 100%; width: 0; background: var(--accent); transition: width 0.15s; }
+  @media (max-width: 600px) { #help { display: none; } #info { top: auto; bottom: 96px; right: 16px; left: 16px; max-width: none; } }
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;500;600;700&family=Press+Start+2P&display=swap">
+<link rel="stylesheet" href="setter.css">
+<link rel="stylesheet" href="pixel.css">
+</head>
+<body>
+<div id="loading" class="ui"><div class="box"><div id="lt">Loading gym model…</div><div class="bar"><div class="fill" id="lf"></div></div></div></div>
+<div id="title" class="ui"><h1>Bouldering Gym</h1><p>Mint modeler · 1,117 objects</p></div>
+<div id="mode" class="ui"><button data-mode="explore" class="on">Explore gym</button><button data-mode="set">Route setter</button></div>
+<button id="hudBtn" class="ui btn" title="Hide or show the HUD (H)">Hide HUD · H</button>
+<div id="help" class="ui">WASD move · Q/E down/up · Shift faster · arrow keys turn and look · H hide HUD<br>Drag to orbit · right-drag to pan · scroll to zoom · click a hold</div>
+<div id="info" class="ui"></div>
+<div id="views" class="ui"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { initSetter } from "./setter.js";
+
+const MODEL = "video/model/gym_optimized.glb";
+
+// Camera views, written in Blender (Z-up) coordinates to match the video's shot list.
+const VIEWS = [
+  ["Overview",  [5.0, -6.0, 8.0],  [-0.6, 12.0, 1.4]],
+  ["Overhang",  [0.4, 2.2, 2.0],   [-3.0, 5.0, 2.4]],
+  ["Prow",      [0.7, 6.8, 1.9],   [-2.3, 8.8, 2.7]],
+  ["Cave",      [0.6, 12.9, 1.4],  [-2.8, 12.9, 2.6]],
+  ["Pink macro",[1.2, 11.4, 2.9],  [2.5, 11.9, 3.2]],
+  ["Right wall",[-0.7, 14.2, 1.6], [2.8, 16.5, 2.4]],
+  ["Back wall", [-5.8, 22.5, 2.0], [-5.8, 27.0, 2.6]],
+  ["From back", [0.8, 26.3, 5.8],  [0.3, 12.2, 2.0]],
+];
+const toGl = ([x, y, z]) => new THREE.Vector3(x, z, -y);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b2129);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x2a2622, 0.9));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
+sun.position.copy(toGl([8, 2, 16]));
+sun.target.position.copy(toGl([-1, 14, 0]));
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 60 });
+sun.shadow.bias = -0.0004;
+scene.add(sun, sun.target);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 300);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.92;   // allows looking up at roofs; the floor clamp keeps the camera above ground
+controls.minDistance = 0.3;
+controls.maxDistance = 60;
+
+// Calm eased fly-to between views (no overshoot).
+let tween = null, setter = null;
+function flyTo(eye, tgt) {
+  document.querySelectorAll("#views button").forEach(b => b.classList.remove("on"));
+  tween = { t0: performance.now(), dur: 1100, fromEye: camera.position.clone(), fromTgt: controls.target.clone(), eye, tgt };
+}
+function goTo(i, instant = false) {
+  const [, eye, tgt] = VIEWS[i];
+  document.querySelectorAll("#views button").forEach((b, j) => b.classList.toggle("on", j === i));
+  const to = { eye: toGl(eye), tgt: toGl(tgt) };
+  if (instant) { camera.position.copy(to.eye); controls.target.copy(to.tgt); controls.update(); return; }
+  tween = { t0: performance.now(), dur: 1400, fromEye: camera.position.clone(), fromTgt: controls.target.clone(), ...to };
+}
+const views = document.getElementById("views");
+VIEWS.forEach(([name], i) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => goTo(i);
+  views.appendChild(b);
+});
+controls.addEventListener("start", () => {
+  tween = null;
+  document.querySelectorAll("#views button").forEach(b => b.classList.remove("on"));
+});
+
+// Hold info on click: names look like hold_<section>_<sectionName>_<color>_<id>_<type>.
+const COLORS = { red: "#d8443a", orange: "#f08a2c", yellow: "#f2cf2e", green: "#3fae55", blue: "#3a7bd8",
+  purple: "#8a52c8", pink: "#ec6aa8", black: "#222", white: "#f4f4f4", teal: "#2bb3a6", grey: "#8a8f96", gray: "#8a8f96" };
+const SECTIONS = { overhang27: "27° overhang", prow: "Prow", cave: "45° cave", dihedral: "Dihedral", slab: "Slab",
+  pyramid: "Pyramid", twist: "Twist", arete: "Arête", overhang10: "10° overhang", back: "Back wall", macro: "Macro holds" };
+const info = document.getElementById("info");
+let picked = null;
+function describe(obj) {
+  for (let o = obj; o; o = o.parent) {
+    const p = (o.name || "").split("_");
+    if (p[0] === "hold" && p.length >= 5) {
+      // Duplicate-name suffixes (".001") arrive as trailing digits once three.js sanitizes node names.
+      const color = p[3], type = p.slice(5).join(" ").replace(/\d+$/, "") || "hold";
+      return { obj: o, html:
+        `<div class="k">Hold</div><div class="v"><span class="swatch" style="background:${COLORS[color] || "#999"}"></span>${color} ${type}</div>` +
+        `<div class="k">Section</div><div class="v">${SECTIONS[p[2]] || p[2]} <span style="color:var(--muted);font-weight:400">(${p[1]})</span></div>` };
+    }
+    if (p[0] === "vol" || p[0] === "volume")
+      return { obj: o, html: `<div class="k">Volume</div><div class="v">${p.slice(-1)[0]}</div>` +
+        (SECTIONS[p[2]] ? `<div class="k">Section</div><div class="v">${SECTIONS[p[2]]}</div>` : "") };
+  }
+  return null;
+}
+function setHighlight(obj, on) {
+  obj.traverse(m => {
+    if (!m.isMesh || !m.material.emissive) return;
+    m.material.emissive.setHex(on ? 0x553300 : m.userData.em);
+    m.material.emissiveIntensity = on ? 1 : m.userData.ei;
+  });
+}
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null;
+renderer.domElement.addEventListener("pointerdown", e => (down = [e.clientX, e.clientY]));
+renderer.domElement.addEventListener("pointerup", e => {
+  if (setter?.active || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+  ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(scene.children, true)[0];
+  const d = hit && describe(hit.object);
+  if (picked) setHighlight(picked, false);
+  picked = d ? d.obj : null;
+  if (picked) setHighlight(picked, true);
+  info.style.display = d ? "block" : "none";
+  if (d) info.innerHTML = d.html;
+});
+
+// Load the Mint model.
+const lf = document.getElementById("lf"), lt = document.getElementById("lt");
+new GLTFLoader().load(MODEL, gltf => {
+  scene.add(gltf.scene);
+  setter = initSetter({ scene, camera, renderer, controls, root: gltf.scene, flyTo });   // reads the shared hold materials before they are cloned below
+  window.setter = setter;
+  gltf.scene.traverse(m => {
+    if (!m.isMesh) return;
+    m.castShadow = m.receiveShadow = true;
+    m.material = m.material.clone();   // per-object material so highlighting one hold doesn't light up its siblings
+    m.userData.em = m.material.emissive ? m.material.emissive.getHex() : 0;
+    m.userData.ei = m.material.emissiveIntensity ?? 1;
+  });
+  goTo(0, true);
+  document.getElementById("loading").remove();
+  setMode(localStorage.getItem("bouldering-mode") === "set" ? "set" : "explore");
+}, e => {
+  if (e.total) { const p = e.loaded / e.total; lf.style.width = `${p * 100}%`; lt.textContent = `Loading gym model… ${Math.round(p * 100)}%`; }
+}, err => { lt.textContent = "Couldn't load the model: " + err.message; console.error(err); });
+
+// Explore the finished gym, or strip the wall and set routes.
+function setMode(mode) {
+  if (!setter) return;
+  setter.setActive(mode === "set");
+  localStorage.setItem("bouldering-mode", mode);
+  document.querySelectorAll("#mode button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  if (picked) { setHighlight(picked, false); picked = null; info.style.display = "none"; }
+  document.querySelector("#title p").textContent = mode === "set" ? "Route setter" : "Mint modeler · 1,117 objects";
+}
+document.querySelectorAll("#mode button").forEach(b => (b.onclick = () => setMode(b.dataset.mode)));
+
+// Keyboard navigation: WASD walks (camera and orbit pivot move together), Q/E go down/up, Shift is faster,
+// arrow keys turn in place (left/right yaw, up/down pitch). The mouse keeps orbit, pan and zoom.
+const keys = new Set();
+const NAV = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+// Hide / show the whole HUD (button or H), remembered between visits.
+const hudBtn = document.getElementById("hudBtn");
+function setHud(on) {
+  document.body.classList.toggle("hud-off", !on);
+  hudBtn.textContent = on ? "Hide HUD · H" : "Show HUD · H";
+  localStorage.setItem("bouldering-hud", on ? "on" : "off");
+}
+hudBtn.onclick = () => { setHud(document.body.classList.contains("hud-off")); hudBtn.blur(); };
+setHud(localStorage.getItem("bouldering-hud") !== "off");
+
+addEventListener("keydown", e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.code === "KeyH" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) { setHud(document.body.classList.contains("hud-off")); return; }
+  if (e.code.startsWith("Shift")) keys.add(e.code);
+  if (e.ctrlKey || e.metaKey || e.altKey || !NAV.has(e.code)) return;   // leave Ctrl+D, Ctrl+Z, browser shortcuts alone
+  keys.add(e.code); e.preventDefault();
+});
+addEventListener("keyup", e => keys.delete(e.code));
+addEventListener("blur", () => keys.clear());
+const UPV = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(), right = new THREE.Vector3(), move = new THREE.Vector3(), off = new THREE.Vector3();
+const EYE_MIN = 0.25, PITCH_MIN = THREE.MathUtils.degToRad(-85), PITCH_MAX = THREE.MathUtils.degToRad(75);
+function navigate(dt) {
+  if (!keys.size) return false;
+  const ax = (a, b) => (keys.has(a) ? 1 : 0) - (keys.has(b) ? 1 : 0);
+  const f = ax("KeyW", "KeyS"), s = ax("KeyD", "KeyA"), u = ax("KeyE", "KeyQ"), yaw = ax("ArrowLeft", "ArrowRight"), pitch = ax("ArrowUp", "ArrowDown");
+  if (!f && !s && !u && !yaw && !pitch) return false;
+  tween = null;
+  document.querySelectorAll("#views button").forEach(b => b.classList.remove("on"));
+  const fast = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 2.5 : 1;
+  if (f || s || u) {
+    camera.getWorldDirection(fwd); fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) { fwd.copy(UPV).applyQuaternion(camera.quaternion); fwd.y = 0; }   // looking straight down
+    fwd.normalize(); right.crossVectors(fwd, UPV).normalize();
+    move.set(0, 0, 0).addScaledVector(fwd, f).addScaledVector(right, s).addScaledVector(UPV, u).normalize().multiplyScalar(3 * fast * dt);
+    if (camera.position.y + move.y < EYE_MIN) move.y = EYE_MIN - camera.position.y;
+    camera.position.add(move); controls.target.add(move);
+  }
+  if (yaw || pitch) {
+    const rate = 1.5 * dt * (fast > 1 ? 1.6 : 1);
+    off.subVectors(controls.target, camera.position);
+    const len = off.length();
+    if (yaw) off.applyAxisAngle(UPV, yaw * rate);
+    if (pitch) {
+      const el = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(off.y / len, -1, 1)) + pitch * rate, PITCH_MIN, PITCH_MAX);
+      fwd.set(off.x, 0, off.z);
+      if (fwd.lengthSq() < 1e-8) { camera.getWorldDirection(fwd); fwd.y = 0; }
+      fwd.normalize();
+      off.copy(fwd).multiplyScalar(Math.cos(el) * len).addScaledVector(UPV, Math.sin(el) * len);
+    }
+    controls.target.copy(camera.position).add(off);
+  }
+  return true;
+}
+
+const ease = s => s < 0.5 ? 4 * s * s * s : 1 - Math.pow(-2 * s + 2, 3) / 2;
+let last = performance.now();
+// Video capture (?capture): no live loop; capture.py advances and renders one frame at a time.
+if (new URLSearchParams(location.search).has("capture")) {
+  window.__cap = { THREE, scene, camera, controls, renderer, sun, setHud, setMode, toGl, get setter() { return setter; },
+    render() { controls.update(); if (setter?.active) setter.render(); else renderer.render(scene, camera); } };
+} else renderer.setAnimationLoop(now => {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const moved = navigate(dt);
+  if (tween) {
+    const s = Math.min(1, (now - tween.t0) / tween.dur), k = ease(s);
+    camera.position.lerpVectors(tween.fromEye, tween.eye, k);
+    controls.target.lerpVectors(tween.fromTgt, tween.tgt, k);
+    if (s >= 1) tween = null;
+  }
+  controls.update();
+  if (camera.position.y < EYE_MIN) camera.position.y = EYE_MIN;   // never orbit under the floor
+  if (moved) setter?.cameraMoved();
+  if (setter?.active) setter.render(); else renderer.render(scene, camera);
+});
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  setter?.resize();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# rendered frame sequences and test renders (rebuildable, several GB)
+video/frames/
+video/frames_showcase/
+video/tests/
+video/animatic/
+video/alternates/
+video/setter_promo/frames/
+video/setter_promo/test/
+
+# Blender working files (~180 MB each) and the unoptimized model
+*.blend
+*.blend1
+video/model/gym_original.glb
+
+# intermediate audio, logs, debug stills
+*.wav
+video/setter_promo/log_*.txt
+video/setter_promo/rv_*.jpg
+video/setter_promo/v_*.jpg
+video/setter_promo/probe.png
+video/check_*.png
+__pycache__/
+
+# marketing drafts (internal)
+route-setter-tweets.md

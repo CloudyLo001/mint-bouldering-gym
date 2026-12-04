@@ -1,0 +1,17 @@
+{
+ "frames": 600,
+ "min_clearance": 0.909,
+ "violations": [],
+ "n_violations": 0,
+ "shot_first_frames": [
+  1,
+  61,
+  151,
+  211,
+  301,
+  361,
+  421,
+  481,
+  541
+ ]
+}

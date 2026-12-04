@@ -1,0 +1,38 @@
+/* Pixel HUD: pixel fonts everywhere, square corners, hard 2px borders and drop shadows. Loaded after setter.css. */
+:root {
+  --px-font: "Pixelify Sans", "Courier New", monospace;
+  --px-title: "Press Start 2P", "Pixelify Sans", monospace;
+  --panel: rgba(16, 20, 26, 0.92); --line: rgba(255, 255, 255, 0.22);
+  --shadow: 4px 4px 0 rgba(0, 0, 0, 0.55);
+}
+html, body { font-family: var(--px-font); font-size: 15px; -webkit-font-smoothing: none; -moz-osx-font-smoothing: grayscale; }
+button, input, select, textarea { font-family: inherit; }
+.ui, .ui * { border-radius: 0 !important; }
+
+/* Headings and labels in the chunky 8-bit face */
+#title h1 { font-family: var(--px-title); font-size: 16px; font-weight: 400; line-height: 1.4; text-shadow: 2px 2px 0 #000; }
+#title p, #help { text-shadow: 1px 1px 0 #000; }
+.panel .hd b, #insp .hd b { font-family: var(--px-title); font-size: 10px; font-weight: 400; line-height: 1.6; }
+.card .k, #info .k { font-family: var(--px-title); font-size: 8px; letter-spacing: 0; line-height: 1.8; }
+#loading #lt { font-family: var(--px-title); font-size: 10px; line-height: 1.8; }
+.nm, .card .v, #info .v { font-weight: 600; }
+
+/* Boxes: hard edges, no blur */
+.panel, #info, #mode, #sbar, #toast, #ctx, #insp { border-width: 2px; box-shadow: var(--shadow); backdrop-filter: none; }
+#views button, .btn, .chip, #mode button.on { border-width: 2px; }
+#views button, .btn, .chip { box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6); }
+#views button:active, .btn:not(:disabled):active, .chip:active, #mode button:active { transform: translate(2px, 2px); box-shadow: none; }
+.card, .panel input[type=search], .panel input[type=text] { border-width: 2px; }
+.hold:hover { border-width: 1px; }
+.sw { border-width: 2px; }
+.sw.on { box-shadow: 0 0 0 2px var(--accent), 2px 2px 0 2px rgba(0, 0, 0, 0.6); }
+#inspView { background: #1d5a78; }
+
+/* Chunky loading bar */
+#loading .bar { height: 14px; border: 2px solid var(--line); background: none; padding: 2px; }
+#loading .fill { background: repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 10px); transition: none; }
+
+/* Blocky scrollbars */
+.ui ::-webkit-scrollbar, .ui::-webkit-scrollbar { width: 8px; }
+.ui ::-webkit-scrollbar-thumb, .ui::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.28); }
+.ui ::-webkit-scrollbar-track, .ui::-webkit-scrollbar-track { background: transparent; }
